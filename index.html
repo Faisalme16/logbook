@@ -1,0 +1,943 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Journey logbook</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="A private pilot logbook builder. Upload photos of airline journey log pages, Claude reads the flights (date, sectors, block off and on, instrument and night time), you check them, and they are added to a logbook table with day and night P1, P2 and dual totals. Each person keeps their own logbook. Download it as an Excel file. Also called a flight log or flight time tracker.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one column, tool first. A thin header, an intake panel, a review panel that only exists while pages are being checked, then the logbook as a wide table that keeps the paper logbook's column order. */
+:root {
+  --bg: #f2f4f8; --surface: #ffffff; --surface-2: #e9edf4; --line: #d3dae6;
+  --fg: #141c2a; --muted: #566379;
+  --accent: #1d4f9f; --accent-fg: #ffffff; --accent-soft: #e1eafa;
+  --good: #17794a; --good-bg: #def3e7; --warn: #8a5200; --warn-bg: #fdf0d2; --bad: #b3261e; --bad-bg: #fbe3e1;
+  --day-bg: #fff4d6; --night-bg: #e3e7fa;
+  --font-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d131c; --surface: #151d2a; --surface-2: #1d2736; --line: #2a3548;
+    --fg: #e5eaf2; --muted: #98a5ba;
+    --accent: #7aa8f2; --accent-fg: #0b1322; --accent-soft: #1c2c4a;
+    --good: #5fd09a; --good-bg: #12301f; --warn: #f0b955; --warn-bg: #35280d; --bad: #ff8f86; --bad-bg: #3a1714;
+    --day-bg: #3a3012; --night-bg: #1f2750;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d131c; --surface: #151d2a; --surface-2: #1d2736; --line: #2a3548;
+  --fg: #e5eaf2; --muted: #98a5ba;
+  --accent: #7aa8f2; --accent-fg: #0b1322; --accent-soft: #1c2c4a;
+  --good: #5fd09a; --good-bg: #12301f; --warn: #f0b955; --warn-bg: #35280d; --bad: #ff8f86; --bad-bg: #3a1714;
+  --day-bg: #3a3012; --night-bg: #1f2750;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  background: var(--bg); color: var(--fg); font: 14px/1.45 var(--font-ui);
+  padding-block: 20px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.app { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+h1 { font-size: 22px; line-height: 1.2; margin: 0; font-weight: 600; text-wrap: balance; }
+h2 { font-size: 15px; margin: 0; font-weight: 600; }
+p { margin: 0; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.top { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-end; justify-content: space-between; }
+.top p { color: var(--muted); max-width: 62ch; margin-top: 4px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
+.panel-head { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
+.muted { color: var(--muted); }
+.hint { color: var(--muted); font-size: 13px; }
+
+.btn { font: inherit; font-weight: 500; border-radius: 7px; padding: 8px 14px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-fg); cursor: pointer; }
+.btn.ghost { background: transparent; color: var(--accent); }
+.btn.quiet { background: transparent; border-color: transparent; color: var(--muted); padding: 6px 10px; }
+.btn.quiet:hover { color: var(--fg); background: var(--surface-2); }
+.btn.danger { color: var(--bad); border-color: var(--bad); background: transparent; }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn.small { padding: 4px 9px; font-size: 13px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.in { font: inherit; color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; min-width: 0; width: 100%; }
+.in[aria-invalid="true"] { border-color: var(--bad); background: var(--bad-bg); }
+select.in { padding-right: 4px; }
+.in.code { width: 5em; text-transform: uppercase; font-family: var(--font-data); }
+.in.time { width: 5.4em; text-align: center; font-family: var(--font-data); }
+.in.sel { width: auto; }
+label.fld { display: grid; gap: 4px; font-size: 12px; color: var(--muted); font-weight: 500; letter-spacing: .02em; }
+label.fld .in { font-size: 14px; color: var(--fg); font-weight: 400; }
+
+.notice { border: 1px solid var(--line); background: var(--surface-2); border-radius: 8px; padding: 10px 14px; }
+.notice.warn { background: var(--warn-bg); border-color: transparent; color: var(--warn); }
+
+.drop { border: 1.5px dashed var(--line); border-radius: 10px; padding: 22px 16px; display: grid; gap: 10px; justify-items: start; background: var(--bg); }
+.drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.drop .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.defaults { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: flex-end; }
+.defaults label.fld { min-width: 120px; }
+
+.rv-list { display: grid; gap: 14px; }
+.rv-card { border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+.rv-head { display: flex; gap: 12px; align-items: center; }
+.rv-head .thumb { width: 54px; height: 40px; object-fit: cover; border-radius: 4px; border: 1px solid var(--line); flex: none; }
+.rv-title { flex: 1; min-width: 0; display: grid; }
+.rv-title strong { overflow-wrap: anywhere; font-weight: 600; }
+.status { font-size: 12px; color: var(--muted); }
+.status.ready { color: var(--good); }
+.status.error, .status.stopped { color: var(--bad); }
+.fields { display: grid; gap: 10px 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.notes { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+.msg { padding: 8px 12px; border-radius: 6px; font-size: 13px; }
+.msg.bad { background: var(--bad-bg); color: var(--bad); }
+.msg.warn { background: var(--warn-bg); color: var(--warn); }
+.msg.ok { background: var(--good-bg); color: var(--good); }
+.scroll { overflow-x: auto; max-width: 100%; position: relative; }
+.spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; vertical-align: -2px; margin-right: 6px; animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; border-top-color: var(--line); } }
+
+.chip { display: inline-block; font-size: 12px; padding: 1px 7px; border-radius: 10px; margin: 1px 4px 1px 0; white-space: nowrap; }
+.chip.warn { background: var(--warn-bg); color: var(--warn); }
+.chip.bad { background: var(--bad-bg); color: var(--bad); }
+.chip.ok { background: var(--good-bg); color: var(--good); }
+
+table.tbl { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; }
+.tbl th, .tbl td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: center; white-space: nowrap; vertical-align: middle; }
+.tbl thead th { background: var(--surface-2); font-weight: 600; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); }
+.tbl thead tr:first-child th:first-child { border-top-left-radius: 8px; }
+.tbl thead tr:first-child th:last-child { border-top-right-radius: 8px; }
+.tbl td.l, .tbl th.l { text-align: left; }
+.tbl th.wrap { white-space: normal; min-width: 5.5em; }
+.tbl td.num, .tbl tfoot td { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+.tbl td.day { background: var(--day-bg); }
+.tbl td.night { background: var(--night-bg); }
+.tbl tfoot th, .tbl tfoot td { font-weight: 600; background: var(--surface-2); border-bottom: 0; }
+.tbl tr.ghost td { color: var(--muted); font-style: italic; }
+.tbl tr.bf th, .tbl tr.bf td { background: var(--accent-soft); font-weight: 600; }
+.tbl tr.bf .in.time { width: 6.2em; }
+.tbl tr.sub th, .tbl tr.sub td { background: var(--surface-2); font-weight: 600; border-top: 1px solid var(--line); }
+.month-title { font-size: 18px; margin: 0; font-weight: 600; }
+.filters { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+label.fld.inl { grid-auto-flow: column; align-items: center; gap: 8px; }
+.tbl .act { display: flex; gap: 2px; justify-content: flex-end; }
+.legs .in.time, .legs .in.code { margin: 0; }
+.legs td, .legs th { padding: 5px 6px; }
+.legs td.chk { text-align: left; white-space: normal; min-width: 150px; }
+.empty { display: grid; gap: 6px; padding: 18px 4px 6px; color: var(--muted); }
+.toast { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 9px 16px; border-radius: 8px; font-size: 13px; z-index: 20; max-width: calc(100vw - 32px); }
+</style>
+
+<main class="app">
+  <header class="top">
+    <div>
+      <h1>Journey logbook</h1>
+      <p>Photograph a journey log page. Claude reads the flights, you check them, and they join your logbook. Only you can see your logbook.</p>
+    </div>
+    <button class="btn ghost" id="btn-export" type="button" hidden>Download Excel</button>
+  </header>
+
+  <div id="notice" class="notice" hidden></div>
+
+  <section class="panel" aria-labelledby="add-h">
+    <div class="panel-head"><h2 id="add-h">Add journey logs</h2></div>
+    <div class="drop" id="drop">
+      <p><strong>Drop photos of journey log pages here.</strong> Several pages at once is fine, and the layout can differ between airlines.</p>
+      <div class="row">
+        <button class="btn" id="btn-choose" type="button">Choose photos</button>
+        <button class="btn ghost" id="btn-manual" type="button">Add a flight by hand</button>
+        <input type="file" id="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
+      </div>
+      <p class="hint" id="cost-hint">Each page is read by Claude on your own account, so it counts toward your Claude usage. Photos are not stored.</p>
+    </div>
+    <div class="defaults">
+      <label class="fld" for="in-type">Aircraft type, when the page leaves it blank
+        <input class="in" id="in-type" type="text" value="ATR 72-600" autocomplete="off">
+      </label>
+      <label class="fld" for="in-holder">I fly as
+        <select class="in" id="in-holder"><option>P1</option><option selected>P2</option><option>Dual</option></select>
+      </label>
+    </div>
+  </section>
+
+  <section class="panel" id="review" aria-labelledby="rv-h" hidden>
+    <div class="panel-head">
+      <h2 id="rv-h">Check before saving</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn quiet" id="btn-stop" type="button" hidden>Stop reading</button>
+        <button class="btn" id="btn-save" type="button">Save</button>
+      </div>
+    </div>
+    <p class="hint">Handwriting can be misread. Fix anything that looks wrong, especially times. Each flight goes in the Day or Night column of your role.</p>
+    <div id="review-msg" role="alert" hidden></div>
+    <div class="rv-list" id="review-list"></div>
+  </section>
+
+  <section class="panel" aria-labelledby="lb-h">
+    <div class="panel-head">
+      <h2 id="lb-h">Logbook</h2>
+      <div class="filters">
+        <label class="fld inl" for="in-page">Subtotal every
+          <input class="in" id="in-page" type="number" min="0" max="100" step="1" value="13" style="width:4.8em"> flights
+        </label>
+        <label class="fld inl" for="sel-month">Month
+          <select class="in sel" id="sel-month"></select>
+        </label>
+        <label class="fld inl" for="sel-year">Year
+          <select class="in sel" id="sel-year"></select>
+        </label>
+      </div>
+    </div>
+    <h3 class="month-title" id="month-title"></h3>
+    <p class="hint" id="summary" aria-live="polite">Loading your logbook…</p>
+    <div class="scroll">
+      <table class="tbl" id="logbook-table">
+        <thead>
+          <tr>
+            <th rowspan="2" class="l">Date</th><th rowspan="2" class="l">Type</th><th rowspan="2" class="l">Reg</th><th rowspan="2" class="l">Commander</th><th rowspan="2" class="wrap">Holder Capacity</th>
+            <th rowspan="2">From</th><th rowspan="2">To</th><th rowspan="2">Block off</th><th rowspan="2">Block on</th>
+            <th colspan="3">Day time</th><th colspan="3">Night time</th>
+            <th rowspan="2">Inst</th><th rowspan="2">Block time</th><th rowspan="2"><span class="sr">Actions</span></th>
+          </tr>
+          <tr><th>P1</th><th>P2</th><th>Dual</th><th>P1</th><th>P2</th><th>Dual</th></tr>
+        </thead>
+        <tbody id="tbody-bf"></tbody>
+        <tbody id="tbody"></tbody>
+        <tfoot id="tfoot"></tfoot>
+      </table>
+    </div>
+    <div class="empty" id="empty" hidden>
+      <strong id="empty-h">Your logbook is empty.</strong>
+      <span id="empty-p">Add a journey log photo above. Each flight on the page becomes one row, with its block time in Day or Night under your role.</span>
+    </div>
+  </section>
+</main>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+(function () {
+  'use strict';
+  var S = {
+    uid: null, db: null, sample: null, downloads: null, imagesOk: false, maxImages: 0, connected: false,
+    flights: new Map(), flightsLoaded: false, flightsErr: null,
+    pages: [], reading: false, ctl: null, saving: false,
+    profile: { holder: 'P2', type: 'ATR 72-600', pageSize: 13, bfm: {}, legacyBf: null }, filter: null, pendingDelete: null, pdTimer: null
+  };
+  var seq = 0;
+  var $ = function (s) { return document.querySelector(s); };
+
+  function h(tag, props) {
+    var el = document.createElement(tag);
+    var p = props || {};
+    Object.keys(p).forEach(function (k) {
+      var v = p[k];
+      if (v == null || v === false) return;
+      if (k === 'class') el.className = v;
+      else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
+      else if (k in el && k !== 'list') el[k] = v;
+      else el.setAttribute(k, v === true ? '' : v);
+    });
+    for (var i = 2; i < arguments.length; i++) {
+      var kids = [].concat(arguments[i]);
+      kids.forEach(function (kid) {
+        if (kid == null || kid === false) return;
+        el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+      });
+    }
+    return el;
+  }
+
+  /* ---------- time helpers ---------- */
+  var pad = function (n) { return String(n).padStart(2, '0'); };
+  function normTime(s) {
+    s = String(s == null ? '' : s).trim();
+    if (!s) return '';
+    var m = /^(\d{1,2})[:.hH]?(\d{2})$/.exec(s);
+    if (m) { var hh = +m[1], mm = +m[2]; if (hh < 24 && mm < 60) return pad(hh) + ':' + pad(mm); }
+    return s;
+  }
+  var validT = function (s) { return /^([01]\d|2[0-3]):[0-5]\d$/.test(s || ''); };
+  var toMin = function (s) { var m = /^(\d{1,3}):(\d{2})$/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; };
+  var fmtDur = function (m) { return m == null ? '' : Math.floor(m / 60) + ':' + pad(m % 60); };
+  function blockMin(off, on) { return validT(off) && validT(on) ? (toMin(on) - toMin(off) + 1440) % 1440 : null; }
+  function fmtDate(iso) { var p = String(iso || '').split('-'); return p.length === 3 ? +p[2] + '-' + +p[1] + '-' + p[0] : ''; }
+  function monthLabel(key) {
+    var p = key.split('-');
+    return new Date(Date.UTC(+p[0], +p[1] - 1, 1)).toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  }
+  function toast(msg) {
+    var t = $('#toast'); t.textContent = msg; t.hidden = false;
+    clearTimeout(toast._t); toast._t = setTimeout(function () { t.hidden = true; }, 4500);
+  }
+
+  /* ---------- flights: logbook ---------- */
+  function allFlights() {
+    return Array.from(S.flights.values()).sort(function (a, b) {
+      return String(a.date || '').localeCompare(String(b.date || '')) || (toMin(a.off) || 0) - (toMin(b.off) || 0);
+    });
+  }
+  function shownFlights() {
+    var a = allFlights();
+    return S.filter ? a.filter(function (f) { return (f.date || '').slice(0, 7) === S.filter; }) : [];
+  }
+  var COLS = ['day|P1', 'day|P2', 'day|Dual', 'night|P1', 'night|P2', 'night|Dual'];
+  function totals(list) {
+    var t = { block: 0, inst: 0, cols: [0, 0, 0, 0, 0, 0] };
+    list.forEach(function (f) {
+      var bm = blockMin(f.off, f.on) || 0;
+      t.block += bm; t.inst += toMin(f.inst) || 0;
+      var i = COLS.indexOf((f.period || 'day') + '|' + (f.holder || 'P2'));
+      if (i >= 0) t.cols[i] += bm;
+    });
+    return t;
+  }
+
+  function renderLogbook() {
+    var all = allFlights();
+    var withFlights = Array.from(new Set(all.map(function (f) { return (f.date || '').slice(0, 7); }).filter(Boolean))).sort();
+    if (!S.filter && S.flightsLoaded) S.filter = withFlights.length ? withFlights[withFlights.length - 1] : curMonth();
+    var selM = $('#sel-month'), selY = $('#sel-year');
+    selM.replaceChildren(); selY.replaceChildren();
+    if (S.filter) {
+      var yr = S.filter.slice(0, 4), cy = new Date().getFullYear(), counts = {};
+      all.forEach(function (f) { var k = (f.date || '').slice(0, 7); counts[k] = (counts[k] || 0) + 1; });
+      var years = new Set([2024, 2025, 2026, 2027, 2028, 2029, 2030, +yr]);
+      withFlights.concat(Object.keys(S.profile.bfm)).forEach(function (m) { years.add(+m.slice(0, 4)); });
+      Array.from(years).sort(function (a, b) { return a - b; }).forEach(function (y) { selY.append(h('option', { value: String(y) }, String(y))); });
+      selY.value = yr;
+      for (var mi = 1; mi <= 12; mi++) {
+        var cnt = counts[yr + '-' + pad(mi)] || 0;
+        selM.append(h('option', { value: pad(mi) }, new Date(Date.UTC(2000, mi - 1, 1)).toLocaleDateString(undefined, { month: 'long', timeZone: 'UTC' }) + (cnt ? ' (' + cnt + ')' : '')));
+      }
+      selM.value = S.filter.slice(5, 7);
+    }
+    $('#month-title').textContent = S.filter ? 'Month of ' + monthLabel(S.filter) : '';
+
+    var list = shownFlights();
+    renderBF();
+    var tb = $('#tbody'); tb.replaceChildren();
+    var empty = !list.length;
+    $('#empty').hidden = !(empty && S.flightsLoaded && S.db && S.uid);
+    $('#empty-h').textContent = all.length ? 'No flights in ' + (S.filter ? monthLabel(S.filter) : 'this month') + ' yet.' : 'Your logbook is empty.';
+    $('#empty-p').textContent = all.length ? 'Pick another month above, or add journey log photos for this one.' : 'Add a journey log photo above. Each flight on the page becomes one row, with its block time in Day or Night under your role.';
+    if (empty && S.flightsLoaded && !all.length) {
+      tb.append(h('tr', { class: 'ghost' },
+        h('td', { class: 'l' }, 'Example'), h('td', { class: 'l' }, 'ATR 72-600'), h('td', { class: 'l' }, 'S2-ABC'), h('td', { class: 'l' }, 'SURNAME'), h('td', {}, 'P2'),
+        h('td', {}, 'DAC'), h('td', {}, 'CXB'), h('td', { class: 'num' }, '03:10'), h('td', { class: 'num' }, '04:22'),
+        h('td', {}), h('td', { class: 'num' }, '1:12'), h('td', {}), h('td', {}), h('td', {}), h('td', {}),
+        h('td', { class: 'num' }, '0:45'), h('td', { class: 'num' }, '1:12'), h('td', {})));
+    }
+    list.forEach(function (f, idx) {
+      var bm = blockMin(f.off, f.on);
+      var tr = h('tr', {},
+        h('td', { class: 'l num' }, fmtDate(f.date)), h('td', { class: 'l' }, f.type), h('td', { class: 'l num' }, f.reg), h('td', { class: 'l' }, f.commander), h('td', {}, f.holder),
+        h('td', { class: 'num' }, f.from), h('td', { class: 'num' }, f.to), h('td', { class: 'num' }, f.off), h('td', { class: 'num' }, f.on));
+      COLS.forEach(function (c) {
+        var on = c === (f.period || 'day') + '|' + (f.holder || 'P2');
+        tr.append(h('td', { class: 'num ' + (on ? c.split('|')[0] : '') }, on ? fmtDur(bm) : ''));
+      });
+      tr.append(h('td', { class: 'num' }, fmtDur(toMin(f.inst))), h('td', { class: 'num' }, fmtDur(bm)));
+      var del = S.pendingDelete === f.id;
+      tr.append(h('td', {}, h('div', { class: 'act' },
+        h('button', { class: 'btn quiet small', type: 'button', onclick: function () { editFlight(f); } }, 'Edit'),
+        h('button', { class: 'btn quiet small' + (del ? ' danger' : ''), type: 'button', onclick: function () { askDelete(f); } }, del ? 'Delete?' : 'Delete'))));
+      tb.append(tr);
+      var pn = S.profile.pageSize;
+      if (pn > 0 && (idx + 1) % pn === 0) tb.append(subtotalRow(list.slice(0, idx + 1), (idx + 1) / pn, 1, idx + 1));
+    });
+    var lt = totals(list), t = withBF(lt);
+    var tf = $('#tfoot'); tf.replaceChildren();
+    if (list.length) {
+      var row = h('tr', {}, h('th', { colSpan: 9, class: 'l' }, hasBF() ? 'Total with brought forward' : 'Total'));
+      t.cols.forEach(function (m) { row.append(h('td', {}, m ? fmtDur(m) : '')); });
+      row.append(h('td', {}, fmtDur(t.inst)), h('td', {}, fmtDur(t.block)), h('td', {}));
+      tf.append(row);
+    }
+    var sum = $('#summary');
+    if (!S.connected) sum.textContent = 'Loading your logbook…';
+    else if (!S.uid || !S.db) sum.textContent = '';
+    else if (S.flightsErr) sum.textContent = S.flightsErr;
+    else if (!S.flightsLoaded) sum.textContent = 'Loading your logbook…';
+    else if (!list.length) sum.textContent = 'No flights yet.';
+    else {
+      var night = lt.cols[3] + lt.cols[4] + lt.cols[5];
+      sum.textContent = list.length + ' flight' + (list.length === 1 ? '' : 's') + ' · ' + fmtDur(lt.block) + ' block · ' + fmtDur(lt.block - night) + ' day · ' + fmtDur(night) + ' night' + (hasBF() ? ' (not counting brought forward)' : '');
+    }
+    $('#btn-export').hidden = !(list.length && S.downloads);
+  }
+  /* ---------- brought forward (previous months) ---------- */
+  function parseDur(v) {
+    v = String(v == null ? '' : v).trim();
+    if (!v) return null;
+    var m = /^(\d{1,4})(?:[:.]([0-5]\d))?$/.exec(v);
+    return m ? +m[1] * 60 + (m[2] ? +m[2] : 0) : NaN;
+  }
+  function bfTotals() {
+    var bf = curBF(), cols = bf.c.map(function (v) { return parseDur(v) || 0; });
+    var inst = parseDur(bf.inst) || 0;
+    return { cols: cols, inst: inst, block: 0 };
+  }
+  function useBF() { return !!S.filter; }
+  function curMonth() { var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1); }
+  function curBF() { return S.profile.bfm[S.filter] || { c: ['', '', '', '', '', ''], inst: '' }; }
+  function ensureBF() { if (!S.profile.bfm[S.filter]) S.profile.bfm[S.filter] = { c: ['', '', '', '', '', ''], inst: '' }; return S.profile.bfm[S.filter]; }
+  function hasBF() { if (!useBF()) return false; var b = bfTotals(); return b.inst > 0 || b.cols.some(function (m) { return m > 0; }); }
+  function withBF(t) {
+    if (!useBF()) return t;
+    var b = bfTotals();
+    return { block: t.block + b.block, inst: t.inst + b.inst, cols: t.cols.map(function (m, i) { return m + b.cols[i]; }) };
+  }
+  var bfEls = null;
+  function buildBF(tb) {
+    var inputs = [];
+    var tr = h('tr', { class: 'bf' }, h('th', { colSpan: 9, class: 'l' }, 'Brought forward from previous months'));
+    ['Day P1', 'Day P2', 'Day Dual', 'Night P1', 'Night P2', 'Night Dual', 'Instrument time'].forEach(function (nm, i) {
+      var el = h('input', { class: 'in time', type: 'text', inputMode: 'numeric', placeholder: 'H:MM', 'aria-label': 'Brought forward ' + nm, autocomplete: 'off', spellcheck: false });
+      el.addEventListener('change', function () {
+        var d = parseDur(el.value);
+        el.setAttribute('aria-invalid', isNaN(d) ? 'true' : 'false');
+        var val = d == null ? '' : isNaN(d) ? el.value.trim() : fmtDur(d);
+        el.value = val;
+        var bm = ensureBF(); if (i < 6) bm.c[i] = val; else bm.inst = val;
+        saveProfile(); renderLogbook();
+      });
+      inputs.push(el); tr.append(h('td', {}, el));
+    });
+    var block = h('td', { class: 'num' }, '0:00');
+    tr.append(block, h('td', {}));
+    tb.replaceChildren(tr); bfEls = { inputs: inputs, block: block, month: null };
+  }
+  function renderBF() {
+    var tb = $('#tbody-bf');
+    if (!(S.flightsLoaded && S.db && S.uid && useBF())) { tb.replaceChildren(); bfEls = null; return; }
+    if (!bfEls) buildBF(tb);
+    var bf = curBF();
+    var force = bfEls.month !== S.filter; bfEls.month = S.filter;
+    bfEls.inputs.forEach(function (el, i) { if (force || document.activeElement !== el) { el.value = i < 6 ? bf.c[i] : bf.inst; el.setAttribute('aria-invalid', 'false'); } });
+  }
+  function subtotalRow(chunk, page, from, to) {
+    var t = withBF(totals(chunk));
+    var row = h('tr', { class: 'sub' }, h('th', { colSpan: 9, class: 'l' }, 'Page ' + page + ' running total · flights ' + from + '–' + to + (hasBF() ? ' + brought forward' : '')));
+    t.cols.forEach(function (m) { row.append(h('td', { class: 'num' }, m ? fmtDur(m) : '')); });
+    row.append(h('td', { class: 'num' }, fmtDur(t.inst)), h('td', { class: 'num' }, fmtDur(t.block)), h('td', {}));
+    return row;
+  }
+  function askDelete(f) {
+    if (S.pendingDelete === f.id) { doDelete(f); return; }
+    S.pendingDelete = f.id; renderLogbook();
+    clearTimeout(S.pdTimer); S.pdTimer = setTimeout(function () { S.pendingDelete = null; renderLogbook(); }, 4000);
+  }
+  async function doDelete(f) {
+    clearTimeout(S.pdTimer); S.pendingDelete = null;
+    try { await flightsCol().doc(f.id).delete(); toast('Flight deleted.'); }
+    catch (e) { toast('Could not delete that flight. Try again.'); renderLogbook(); }
+  }
+  function editFlight(f) {
+    var p = newPage('Saved flight ' + fmtDate(f.date) + ' ' + f.from + '-' + f.to, null);
+    p.status = 'ready'; p.date = f.date; p.type = f.type; p.reg = f.reg; p.commander = f.commander;
+    p.legs = [{ id: f.id, from: f.from, to: f.to, off: f.off, on: f.on, inst: f.inst || '', night: f.night || '', period: f.period || 'day', holder: f.holder || 'P2', periodTouched: true, written: '' }];
+    S.pages.push(p); renderReview();
+    $('#review').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  /* ---------- storage ---------- */
+  function base() { return S.db.doc('data/users/' + S.uid + '/profile'); }
+  function flightsCol() { return base().collection('flights'); }
+  async function startStore() {
+    if (!S.db || !S.uid) return;
+    try {
+      var snap = await base().get();
+      if (snap.exists) {
+        var d = snap.data() || {};
+        if (d.holder) S.profile.holder = d.holder;
+        if (d.type) S.profile.type = d.type;
+        if (typeof d.pageSize === 'number') S.profile.pageSize = d.pageSize;
+        var readBF = function (v) {
+          v = v || {};
+          var c = Array.isArray(v.c) ? v.c.map(String).slice(0, 6) : [];
+          while (c.length < 6) c.push('');
+          return { c: c, inst: v.inst ? String(v.inst) : '' };
+        };
+        if (d.bfm && typeof d.bfm === 'object') Object.keys(d.bfm).forEach(function (k) { S.profile.bfm[k] = readBF(d.bfm[k]); });
+        if (d.bf && typeof d.bf === 'object') {
+          var lb = readBF(d.bf);
+          if (lb.inst || lb.c.some(Boolean)) S.profile.legacyBf = lb;
+        }
+        $('#in-holder').value = S.profile.holder; $('#in-type').value = S.profile.type; $('#in-page').value = S.profile.pageSize;
+      }
+    } catch (e) { /* defaults stay */ }
+    var timer = setTimeout(function () { if (!S.flightsLoaded) { S.flightsErr = 'Your logbook is taking a while to load.'; renderLogbook(); } }, 10000);
+    flightsCol().onSnapshot(function (qs) {
+      clearTimeout(timer);
+      var m = new Map();
+      qs.docs.forEach(function (d) { m.set(d.id, Object.assign({}, d.data(), { id: d.id })); });
+      S.flights = m; S.flightsLoaded = true; S.flightsErr = null;
+      if (S.profile.legacyBf) {
+        var ms = Array.from(m.values()).map(function (f) { return (f.date || '').slice(0, 7); }).filter(Boolean).sort();
+        var lk = ms[0] || curMonth();
+        if (!S.profile.bfm[lk]) S.profile.bfm[lk] = S.profile.legacyBf;
+        S.profile.legacyBf = null; saveProfile();
+      }
+      renderLogbook();
+    }, function (e) {
+      clearTimeout(timer);
+      S.flightsErr = 'Your logbook could not be loaded. Reopen the page to try again.'; renderLogbook();
+    });
+  }
+  function saveProfile() {
+    S.profile.holder = $('#in-holder').value; S.profile.type = $('#in-type').value.trim() || 'ATR 72-600';
+    var ps = parseInt($('#in-page').value, 10);
+    S.profile.pageSize = isNaN(ps) ? 13 : Math.max(0, Math.min(100, ps));
+    if (S.db && S.uid) base().set({ holder: S.profile.holder, type: S.profile.type, pageSize: S.profile.pageSize, bfm: S.profile.bfm }).catch(function () {});
+  }
+
+  /* ---------- review pages ---------- */
+  function newPage(name, file) {
+    return { key: ++seq, name: name, file: file, thumb: '', status: 'queued', error: '', date: '', type: '', reg: '', commander: '', others: [], notes: [], legs: [], updaters: [] };
+  }
+  function newLeg() {
+    return { from: '', to: '', off: '', on: '', inst: '', night: '', period: 'day', holder: S.profile.holder, written: '' };
+  }
+  function docId(p, leg) { return (p.date + '_' + p.reg + '_' + String(leg.off).replace(':', '')).replace(/[^A-Za-z0-9_-]/g, ''); }
+
+  function flightKey(date, off) { return date + '|' + off; }
+  function findDup(p, leg) {
+    if (!p.date || !validT(leg.off)) return null;
+    var k = flightKey(p.date, leg.off), hit = null;
+    S.flights.forEach(function (f) { if (f.id !== leg.id && flightKey(f.date, f.off) === k) hit = f; });
+    return hit;
+  }
+  function legIssues(p, leg) {
+    var out = [];
+    if (!leg.from || !leg.to) out.push(['bad', 'Add both airports']);
+    if (!validT(leg.off) || !validT(leg.on)) out.push(['bad', 'Block times need HH:MM']);
+    var bm = blockMin(leg.off, leg.on);
+    if (bm != null) {
+      if (bm === 0 || bm > 720) out.push(['warn', 'Block time looks wrong']);
+      if (validT(leg.written) && toMin(leg.written) !== bm) out.push(['warn', 'Page says ' + fmtDur(toMin(leg.written))]);
+    }
+    if (leg.inst && !validT(leg.inst)) out.push(['bad', 'Inst needs HH:MM']);
+    else if (leg.inst && bm != null && toMin(leg.inst) > bm) out.push(['warn', 'Inst is longer than block']);
+    if (leg.night && !validT(leg.night)) out.push(['bad', 'Night needs HH:MM']);
+    if (findDup(p, leg)) out.push(leg.id ? ['bad', 'Another saved flight has this date and block off'] : ['warn', 'Already in your logbook. Will be skipped']);
+    return out;
+  }
+  function statusText(p) {
+    return { queued: 'Waiting', reading: 'Reading…', ready: p.legs.length + ' flight' + (p.legs.length === 1 ? '' : 's') + ' found', error: 'Could not read', stopped: 'Stopped' }[p.status] || '';
+  }
+
+  function monthMismatch(p) {
+    if (!p.date || p.date.length < 7 || !S.filter) return null;
+    var k = p.date.slice(0, 7);
+    return k === S.filter ? null : { key: k, diffYear: k.slice(0, 4) !== S.filter.slice(0, 4) };
+  }
+  function mismatchText(p) {
+    var mm = monthMismatch(p);
+    if (!mm) return '';
+    return 'This journey log is dated ' + monthLabel(mm.key) + ', which is a different ' + (mm.diffYear ? 'year' : 'month') + ' from the ' + monthLabel(S.filter) + ' logbook you are viewing. Its flights will be saved under ' + monthLabel(mm.key) + '.';
+  }
+  function refreshReviewNotes() { S.pages.forEach(function (p) { (p.updaters || []).forEach(function (f) { f(); }); }); }
+  function pageCard(p) {
+    var card = h('section', { class: 'rv-card' });
+    card.append(h('div', { class: 'rv-head' },
+      p.thumb ? h('img', { class: 'thumb', src: p.thumb, alt: '' }) : null,
+      h('div', { class: 'rv-title' }, h('strong', {}, p.name), h('span', { class: 'status ' + p.status }, statusText(p))),
+      h('button', { class: 'btn quiet', type: 'button', onclick: function () {
+        if (p.status === 'reading' && S.ctl) S.ctl.abort();
+        S.pages = S.pages.filter(function (x) { return x !== p; }); renderReview();
+      } }, 'Remove')));
+    if (p.status === 'queued' || p.status === 'reading') {
+      card.append(h('p', { class: 'hint' }, p.status === 'reading' ? [h('span', { class: 'spin' }), 'Claude is reading this page. It can take up to a minute.'] : 'Waiting for the page before it.'));
+      return card;
+    }
+    if (p.status === 'error' || p.status === 'stopped') {
+      card.append(h('p', { class: 'msg bad' }, p.error || 'Reading was stopped.'));
+      card.append(h('div', {}, p.file ? h('button', { class: 'btn ghost', type: 'button', onclick: function () { p.status = 'queued'; renderReview(); runQueue(); } }, 'Read again') : null));
+      return card;
+    }
+    var upd = function () { p.updaters.forEach(function (f) { f(); }); refreshSaveBtn(); };
+    function field(label, key, opts) {
+      opts = opts || {};
+      var el = h('input', { class: 'in', type: opts.type || 'text', value: p[key] || '', id: 'f' + p.key + key, autocomplete: 'off', spellcheck: false });
+      var mark = function () { el.setAttribute('aria-invalid', opts.required && !p[key] ? 'true' : 'false'); };
+      el.addEventListener('input', function () { p[key] = opts.upper ? el.value.toUpperCase() : el.value; mark(); upd(); });
+      el.addEventListener('change', function () { if (opts.upper) el.value = p[key] = el.value.toUpperCase().trim(); });
+      mark();
+      return h('label', { class: 'fld', htmlFor: 'f' + p.key + key }, label, el);
+    }
+    p.updaters = [];
+    card.append(h('div', { class: 'fields' },
+      field('Date', 'date', { type: 'date', required: true }),
+      field('Aircraft type', 'type'),
+      field('Registration', 'reg', { upper: true }),
+      field('Commander', 'commander', { upper: true })));
+    var monthNote = h('p', { class: 'msg warn', role: 'status' });
+    var updMonth = function () { var t = mismatchText(p); monthNote.textContent = t; monthNote.hidden = !t; };
+    p.updaters.push(updMonth); updMonth();
+    card.append(monthNote);
+    var extra = [];
+    if (p.dateWritten) extra.push('Date as written on the page: ' + p.dateWritten + '.');
+    if (p.others && p.others.length) extra.push('Other captains listed: ' + p.others.join(', ') + '.');
+    (p.notes || []).forEach(function (n) { extra.push(n); });
+    if (extra.length) card.append(h('ul', { class: 'notes' }, extra.map(function (n) { return h('li', {}, n); })));
+
+    var tb = h('tbody');
+    p.legs.forEach(function (leg, i) { tb.append(legRow(p, leg, i)); });
+    card.append(h('div', { class: 'scroll' }, h('table', { class: 'tbl legs' },
+      h('thead', {}, h('tr', {}, ['#', 'From', 'To', 'Block off', 'Block on', 'Block', 'Inst', 'Night', 'Counts as', 'Role', 'Check', ''].map(function (t) { return h('th', {}, t); }))), tb)));
+    card.append(h('div', {}, h('button', { class: 'btn ghost small', type: 'button', onclick: function () { p.legs.push(newLeg()); renderReview(); } }, 'Add a flight')));
+    return card;
+  }
+
+  function legRow(p, leg, i) {
+    var blockTd = h('td', { class: 'num' });
+    var chkTd = h('td', { class: 'chk' });
+    var periodSel = h('select', { class: 'in sel', 'aria-label': 'Counts as' }, h('option', { value: 'day' }, 'Day'), h('option', { value: 'night' }, 'Night'));
+    periodSel.value = leg.period;
+    periodSel.addEventListener('change', function () { leg.period = periodSel.value; leg.periodTouched = true; });
+    var roleSel = h('select', { class: 'in sel', 'aria-label': 'Role' }, ['P1', 'P2', 'Dual'].map(function (r) { return h('option', {}, r); }));
+    roleSel.value = leg.holder;
+    roleSel.addEventListener('change', function () { leg.holder = roleSel.value; });
+    function upd() {
+      blockTd.textContent = fmtDur(blockMin(leg.off, leg.on)) || '–';
+      chkTd.replaceChildren.apply(chkTd, legIssues(p, leg).map(function (x) { return h('span', { class: 'chip ' + x[0] }, x[1]); }));
+      if (!chkTd.childNodes.length) chkTd.append(h('span', { class: 'chip ok' }, 'Looks fine'));
+      refreshSaveBtn();
+    }
+    function cell(key, cls, opts) {
+      opts = opts || {};
+      var el = h('input', { class: 'in ' + cls, type: 'text', value: leg[key] || '', 'aria-label': opts.label, inputMode: opts.time ? 'numeric' : 'text', maxLength: opts.time ? 5 : 4, placeholder: opts.time ? 'HH:MM' : '', autocomplete: 'off', spellcheck: false });
+      el.addEventListener('input', function () {
+        leg[key] = opts.upper ? el.value.toUpperCase() : el.value;
+        if (key === 'night' && !leg.periodTouched) { leg.period = (toMin(normTime(leg.night)) || 0) > 0 ? 'night' : 'day'; periodSel.value = leg.period; }
+        upd();
+      });
+      el.addEventListener('change', function () {
+        if (opts.time) el.value = leg[key] = normTime(el.value);
+        if (opts.upper) el.value = leg[key] = el.value.toUpperCase().replace(/[^A-Z]/g, '');
+        if (key === 'night' && !leg.periodTouched) { leg.period = (toMin(leg.night) || 0) > 0 ? 'night' : 'day'; periodSel.value = leg.period; }
+        upd();
+      });
+      return h('td', {}, el);
+    }
+    p.updaters.push(upd);
+    var tr = h('tr', {},
+      h('td', {}, String(i + 1)),
+      cell('from', 'code', { upper: true, label: 'From' }), cell('to', 'code', { upper: true, label: 'To' }),
+      cell('off', 'time', { time: true, label: 'Block off' }), cell('on', 'time', { time: true, label: 'Block on' }),
+      blockTd,
+      cell('inst', 'time', { time: true, label: 'Instrument time' }), cell('night', 'time', { time: true, label: 'Night time' }),
+      h('td', {}, periodSel), h('td', {}, roleSel), chkTd,
+      h('td', {}, h('button', { class: 'btn quiet small', type: 'button', 'aria-label': 'Remove this flight', onclick: function () { p.legs.splice(i, 1); renderReview(); } }, 'Remove')));
+    upd();
+    return tr;
+  }
+
+  function renderReview() {
+    $('#review').hidden = S.pages.length === 0;
+    $('#review-list').replaceChildren.apply($('#review-list'), S.pages.map(pageCard));
+    refreshSaveBtn();
+    $('#btn-stop').hidden = !S.reading;
+  }
+  function refreshSaveBtn() {
+    var ready = S.pages.filter(function (p) { return p.status === 'ready'; });
+    var total = 0, n = 0;
+    ready.forEach(function (p) { p.legs.forEach(function (leg) { total++; if (leg.id || !findDup(p, leg)) n++; }); });
+    var b = $('#btn-save');
+    b.disabled = S.saving || !total || !S.db || !S.uid;
+    b.textContent = S.saving ? 'Saving…' : n ? 'Save ' + n + ' flight' + (n === 1 ? '' : 's') : total ? 'Nothing new to save' : 'Save';
+  }
+
+  async function saveAll() {
+    var msg = $('#review-msg'); msg.hidden = true;
+    var ready = S.pages.filter(function (p) { return p.status === 'ready' && p.legs.length; });
+    var probs = [];
+    ready.forEach(function (p) {
+      if (!p.date) probs.push(p.name + ': add the date.');
+      p.legs.forEach(function (leg, i) {
+        legIssues(p, leg).filter(function (x) { return x[0] === 'bad'; }).forEach(function (x) { probs.push(p.name + ', flight ' + (i + 1) + ': ' + x[1].toLowerCase() + '.'); });
+      });
+    });
+    if (probs.length) {
+      msg.className = 'msg bad'; msg.replaceChildren(h('strong', {}, 'Fix these before saving'), h('ul', { class: 'notes' }, probs.slice(0, 8).map(function (t) { return h('li', {}, t); })));
+      msg.hidden = false; return;
+    }
+    S.saving = true; renderReview();
+    var saved = 0, skipped = 0, taken = new Set(), other = new Set();
+    S.flights.forEach(function (f) { taken.add(flightKey(f.date, f.off)); });
+    try {
+      for (var a = 0; a < ready.length; a++) {
+        var p = ready[a];
+        for (var b2 = 0; b2 < p.legs.length; b2++) {
+          var leg = p.legs[b2];
+          var dk = flightKey(p.date, leg.off);
+          if (!leg.id && taken.has(dk)) { skipped++; continue; }
+          var id = docId(p, leg);
+          await flightsCol().doc(id).set({
+            date: p.date, type: p.type || '', reg: p.reg || '', commander: p.commander || '', holder: leg.holder,
+            from: leg.from, to: leg.to, off: leg.off, on: leg.on, inst: leg.inst || '', night: leg.night || '',
+            period: leg.period, src: p.name, savedAt: new Date().toISOString()
+          });
+          if (leg.id && leg.id !== id) await flightsCol().doc(leg.id).delete();
+          saved++; taken.add(dk);
+          if (S.filter && p.date.slice(0, 7) !== S.filter) other.add(p.date.slice(0, 7));
+        }
+        S.pages = S.pages.filter(function (x) { return x !== p; });
+      }
+      toast(saved
+        ? 'Saved ' + saved + ' flight' + (saved === 1 ? '' : 's') + ' to your logbook.' + (skipped ? ' Skipped ' + skipped + ' already saved.' : '') + (other.size ? ' Flights dated ' + Array.from(other).sort().map(monthLabel).join(' and ') + ' went under that month, not ' + monthLabel(S.filter) + '.' : '')
+        : 'Nothing new: ' + skipped + ' flight' + (skipped === 1 ? ' was' : 's were') + ' already in your logbook, so your earlier data is unchanged.');
+    } catch (e) {
+      msg.className = 'msg bad';
+      msg.textContent = e && e.code === 'invalid_argument'
+        ? 'Your account cannot save here. Ask the owner of this page to share it with you as a Contributor.'
+        : 'Saving stopped after ' + saved + ' flight' + (saved === 1 ? '' : 's') + '. Press Save to try the rest again.';
+      msg.hidden = false;
+    }
+    S.saving = false; renderReview(); renderLogbook();
+  }
+
+  /* ---------- reading pages with Claude ---------- */
+  var PROMPT = [
+    'You are reading photographs of an airline "journey log" page that a pilot filled in by hand.',
+    'You get up to three images of the same page: (1) the whole page, (2) the top-left part enlarged, (3) the top-right part enlarged. The two enlarged images overlap in the middle and show the same table rows, so use them to read the handwriting in the flight table, and use the whole page for everything else (crew list, night time, comments).',
+    '',
+    'Extract the flights for a pilot\'s personal logbook. Reply with only one JSON object, nothing else:',
+    '{"airline": string|null, "date": "YYYY-MM-DD"|null, "dateAsWritten": string|null, "aircraftType": string|null, "registration": string|null, "commander": string|null, "otherCaptains": string[],',
+    ' "legs": [{"flightNo": string|null, "from": "DAC", "to": "CXB", "blockOff": "HH:MM", "blockOn": "HH:MM", "blockTimeWritten": "HH:MM"|null, "inst": "HH:MM"|null, "night": "HH:MM"|null}],',
+    ' "notes": string[]}',
+    '',
+    'Rules:',
+    '- One entry in legs per filled row of the flight table, top to bottom. Skip empty rows and total rows.',
+    '- All times are UTC and handwritten without a colon (1125 means 11:25, 0:41 means 00:41). Write every time as HH:MM with two digits for hours.',
+    '- The date is written day/month/year. Convert it to YYYY-MM-DD and also copy it as written into dateAsWritten.',
+    '- from and to are the three-letter airport codes in the SECTOR columns.',
+    '- blockOff and blockOn are the BLOCK OFF and BLOCK ON columns. blockTimeWritten is the BLOCK TIME column. inst is the INST TIME column (under crew records), not the flight or air time.',
+    '- night: some forms have a NIGHT TIME column in the flight table, filled only for night legs (a slash, dash or blank means none). Other forms have a separate NIGHT TIME list near the bottom without flight numbers: each value there is the night time of one leg, usually equal to that leg\'s block time, so give it to the leg whose block time matches. If no night time is written for a leg, use null.',
+    '- registration looks like S2-AKH. aircraftType looks like ATR 72-600; use null if it is not written.',
+    '- commander is the name written on the CAPT or PIC row of the crew list. If several captains are listed, give the first as commander and the rest in otherCaptains. Give the name only, as written.',
+    '- If a value is crossed out and rewritten, use the corrected value. If something is unreadable, use null and say so in notes. Do not guess.',
+    '- notes: at most four short sentences about anything doubtful (overwritten values, unclear digits, mismatching totals).'
+  ].join('\n');
+
+  async function prepImages(file) {
+    var bmp;
+    try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+    catch (e) { bmp = await createImageBitmap(file); }
+    var W = bmp.width, H = bmp.height;
+    function crop(sx, sy, sw, sh, maxW, type) {
+      var sc = Math.min(1, maxW / sw), cv = document.createElement('canvas');
+      cv.width = Math.max(1, Math.round(sw * sc)); cv.height = Math.max(1, Math.round(sh * sc));
+      cv.getContext('2d').drawImage(bmp, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+      if (type === 'url') return cv.toDataURL('image/jpeg', 0.6);
+      return new Promise(function (res) { cv.toBlob(res, 'image/jpeg', 0.9); });
+    }
+    var blobs = [await crop(0, 0, W, H, 2000)];
+    if (S.maxImages >= 3) {
+      blobs.push(await crop(0, 0, Math.round(W * 0.6), Math.round(H * 0.6), 2000));
+      blobs.push(await crop(Math.round(W * 0.4), 0, W - Math.round(W * 0.4), Math.round(H * 0.6), 2000));
+    }
+    var thumb = crop(0, 0, W, H, 160, 'url');
+    if (bmp.close) bmp.close();
+    return { blobs: blobs.filter(Boolean), thumb: thumb };
+  }
+  function adopt(p, r) {
+    var code = function (s) { return String(s || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); };
+    p.date = /^\d{4}-\d{2}-\d{2}$/.test(r.date || '') && !isNaN(Date.parse(r.date)) ? r.date : '';
+    p.dateWritten = r.dateAsWritten ? String(r.dateAsWritten) : '';
+    p.type = String(r.aircraftType || '').trim() || S.profile.type;
+    p.reg = String(r.registration || '').toUpperCase().replace(/\s+/g, '');
+    p.commander = String(r.commander || '').toUpperCase().trim();
+    p.others = (Array.isArray(r.otherCaptains) ? r.otherCaptains : []).map(String);
+    p.notes = (Array.isArray(r.notes) ? r.notes : []).map(String);
+    p.legs = (Array.isArray(r.legs) ? r.legs : []).map(function (l) {
+      var night = normTime(l.night);
+      return { from: code(l.from), to: code(l.to), off: normTime(l.blockOff), on: normTime(l.blockOn), inst: normTime(l.inst), night: night,
+        written: normTime(l.blockTimeWritten), holder: S.profile.holder, period: (toMin(night) || 0) > 0 ? 'night' : 'day' };
+    });
+    if (!p.legs.length) p.notes.push('No flights were found on this page. Add them by hand or read it again.');
+  }
+  var ERR = {
+    not_granted: 'Claude was not allowed to read pages here. You can still add flights by hand.',
+    sampling_disabled: 'Claude is not available for this account. You can still add flights by hand.',
+    rate_limited: 'Too many requests, or your Claude usage limit is reached. Wait a while, then read again.',
+    session_expired: 'Your session ended. Reload the page and sign in again.',
+    image_rejected: 'This image could not be used. Try a JPEG or PNG photo.',
+    refused: 'Claude declined to read this image. Try another photo.',
+    invalid_json: 'The answer could not be understood. Read the page again.',
+    empty_completion: 'Claude returned nothing. Read the page again.',
+    images_unavailable: 'Reading photos is not available in this view. You can still add flights by hand.'
+  };
+  async function readOne(p) {
+    p.status = 'reading'; renderReview();
+    S.ctl = new AbortController();
+    try {
+      var prep = await prepImages(p.file);
+      p.thumb = await prep.thumb;
+      var r = await S.sample.json(PROMPT, { images: prep.blobs, signal: S.ctl.signal, cache: false });
+      if (!r || typeof r !== 'object') throw { code: 'invalid_json' };
+      adopt(p, r); p.status = 'ready';
+      if (monthMismatch(p)) toast(mismatchText(p));
+    } catch (e) {
+      if (e && e.code === 'cancelled') { p.status = 'stopped'; p.error = 'Reading was stopped.'; }
+      else {
+        p.status = 'error';
+        p.error = e && ERR[e.code] ? ERR[e.code] : (e && e.code ? 'Something went wrong while reading this page. Try again.' : 'This image could not be opened. Use a JPEG, PNG or WebP photo.');
+        if (e && (e.code === 'not_granted' || e.code === 'sampling_disabled')) { S.sample = null; updateNotice(); }
+      }
+    }
+    S.ctl = null;
+  }
+  async function runQueue() {
+    if (S.reading) return;
+    S.reading = true; renderReview();
+    try {
+      for (;;) {
+        var p = S.pages.find(function (x) { return x.status === 'queued'; });
+        if (!p) break;
+        await readOne(p);
+        renderReview();
+      }
+    } finally { S.reading = false; renderReview(); }
+  }
+  function addFiles(files) {
+    var list = Array.from(files).filter(function (f) { return /^image\//.test(f.type); });
+    if (!list.length) { toast('Choose photos in JPEG, PNG or WebP format.'); return; }
+    if (!S.sample || !S.imagesOk) { toast('Reading photos is not available here. Add flights by hand instead.'); return; }
+    list.forEach(function (f) { S.pages.push(newPage(f.name || 'Photo', f)); });
+    renderReview(); runQueue();
+  }
+  function addManual() {
+    var p = newPage('Entered by hand', null);
+    p.status = 'ready'; p.type = S.profile.type; p.legs = [newLeg()];
+    S.pages.push(p); renderReview();
+    $('#review').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  /* ---------- export ---------- */
+  function serial(iso) { var p = iso.split('-'); return (Date.UTC(+p[0], +p[1] - 1, +p[2]) - Date.UTC(1899, 11, 30)) / 86400000; }
+  function exportRows() {
+    return shownFlights().map(function (f) { return { f: f, bm: blockMin(f.off, f.on) || 0, im: toMin(f.inst) }; });
+  }
+  function csvText(rows) {
+    var head = ['Date', 'Type', 'Reg', 'Commander', 'Holder Capacity', 'From', 'To', 'Block Off', 'Block On', 'Day P1', 'Day P2', 'Day Dual', 'Night P1', 'Night P2', 'Night Dual', 'Inst Time', 'Block Time'];
+    var q = function (v) { v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    var lines = [head.map(q).join(',')];
+    if (hasBF()) { var bt = bfTotals(); lines.push(['Brought forward', '', '', '', '', '', '', '', ''].concat(bt.cols.map(function (m) { return m ? fmtDur(m) : ''; }), [fmtDur(bt.inst), fmtDur(bt.block)]).map(q).join(',')); }
+    rows.forEach(function (r, idx) {
+      var f = r.f, cols = COLS.map(function (c) { return c === (f.period || 'day') + '|' + (f.holder || 'P2') ? fmtDur(r.bm) : ''; });
+      lines.push([fmtDate(f.date), f.type, f.reg, f.commander, f.holder, f.from, f.to, f.off, f.on].concat(cols, [fmtDur(r.im), fmtDur(r.bm)]).map(q).join(','));
+      var pn = S.profile.pageSize;
+      if (pn > 0 && (idx + 1) % pn === 0) {
+        var st = withBF(totals(rows.slice(0, idx + 1).map(function (x) { return x.f; })));
+        lines.push(['Page ' + (idx + 1) / pn + ' running total', '', '', '', '', '', '', '', ''].concat(st.cols.map(function (m) { return m ? fmtDur(m) : ''; }), [fmtDur(st.inst), fmtDur(st.block)]).map(q).join(','));
+      }
+    });
+    return '﻿' + lines.join('\n');
+  }
+  function xlsxData(rows) {
+    var X = window.XLSX, ws = {}, L = 'ABCDEFGHIJKLMNOPQ';
+    var bfo = hasBF() ? 1 : 0, pg = S.profile.pageSize > 0 ? S.profile.pageSize : 1e9, ranges = [], prevSub = bfo ? 2 : 0;
+    var head = ['Date', 'Type', 'Reg', 'Commander', 'Holder Capacity', 'From', 'To', 'Block Off', 'Block On', 'Day P1', 'Day P2', 'Day Dual', 'Night P1', 'Night P2', 'Night Dual', 'Inst Time', 'Block Time'];
+    head.forEach(function (t, c) { ws[L[c] + '1'] = { t: 's', v: t }; });
+    var s = function (a, v) { if (v !== '' && v != null) ws[a] = { t: 's', v: String(v) }; };
+    var n = function (a, v, z, f) { var c = { t: 'n', v: v, z: z }; if (f) c.f = f; ws[a] = c; };
+    if (bfo) {
+      var bt = bfTotals(), bs = bt.cols.concat([bt.inst]);
+      s('A2', 'Brought forward');
+      for (var k0 = 9; k0 < 16; k0++) n(L[k0] + '2', bs[k0 - 9] / 1440, '[h]:mm');
+      n('Q2', 0, '[h]:mm');
+    }
+    rows.forEach(function (r, i) {
+      var f = r.f, x = i + 2 + bfo + Math.floor(i / pg);
+      n('A' + x, serial(f.date), 'd-m-yyyy');
+      s('B' + x, f.type); s('C' + x, f.reg); s('D' + x, f.commander); s('E' + x, f.holder); s('F' + x, f.from); s('G' + x, f.to);
+      n('H' + x, toMin(f.off) / 1440, 'hh:mm'); n('I' + x, toMin(f.on) / 1440, 'hh:mm');
+      COLS.forEach(function (c, k) { if (c === (f.period || 'day') + '|' + (f.holder || 'P2')) n(L[9 + k] + x, r.bm / 1440, '[h]:mm', 'Q' + x); });
+      if (r.im != null) n('P' + x, r.im / 1440, '[h]:mm');
+      n('Q' + x, r.bm / 1440, '[h]:mm', 'MOD(I' + x + '-H' + x + ',1)');
+      if ((i + 1) % pg === 0) {
+        var st = withBF(totals(rows.slice(0, i + 1).map(function (q) { return q.f; }))), sr = x + 1, a = x - pg + 1;
+        s('A' + sr, 'Page ' + (i + 1) / pg + ' running total');
+        var ss = st.cols.concat([st.inst, st.block]);
+        for (var k = 9; k < 17; k++) n(L[k] + sr, ss[k - 9] / 1440, '[h]:mm', (prevSub ? L[k] + prevSub + '+' : '') + 'SUM(' + L[k] + a + ':' + L[k] + x + ')');
+        ranges.push([a, x]); prevSub = sr;
+      }
+    });
+    var tail = rows.length % pg, t = rows.length + 2 + bfo + Math.floor(rows.length / pg), tot = withBF(totals(rows.map(function (r) { return r.f; })));
+    if (tail) ranges.push([t - tail, t - 1]);
+    if (bfo) ranges.unshift([2, 2]);
+    s('A' + t, 'Total');
+    var sums = tot.cols.concat([tot.inst, tot.block]);
+    for (var c = 9; c < 17; c++) n(L[c] + t, sums[c - 9] / 1440, '[h]:mm', 'SUM(' + ranges.map(function (g) { return L[c] + g[0] + ':' + L[c] + g[1]; }).join(',') + ')');
+    ws['!ref'] = 'A1:Q' + t;
+    ws['!cols'] = [11, 12, 10, 13, 15, 7, 7, 10, 10, 8, 8, 8, 8, 8, 8, 10, 11].map(function (w) { return { wch: w }; });
+    var wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'Logbook');
+    return X.write(wb, { type: 'array', bookType: 'xlsx' });
+  }
+  async function doExport() {
+    var rows = exportRows(); if (!rows.length || !S.downloads) return;
+    var tag = S.filter || 'logbook';
+    try {
+      if (window.XLSX) await S.downloads.save({ filename: 'Logbook ' + tag + '.xlsx', data: xlsxData(rows) });
+      else await S.downloads.save({ filename: 'Logbook ' + tag + '.csv', data: csvText(rows) });
+    } catch (e) {
+      if (e && e.code !== 'declined') toast(e && e.code === 'host_unavailable' ? 'This app cannot save files. Open the page in a browser to download.' : 'The file could not be saved.');
+    }
+  }
+
+  /* ---------- page chrome ---------- */
+  function updateNotice() {
+    var n = $('#notice'), t = '', warn = false;
+    if (!S.connected) t = 'Connecting…';
+    else if (!S.uid) { t = 'Sign in to Claude to keep a logbook here. Nothing can be saved without an account.'; warn = true; }
+    else if (!S.db) { t = 'Saving is not available in this view, so flights cannot be kept.'; warn = true; }
+    else if (!S.sample || !S.imagesOk) { t = 'Reading photos is not available in this view. You can still add flights by hand.'; warn = true; }
+    n.textContent = t; n.hidden = !t; n.className = 'notice' + (warn ? ' warn' : '');
+    $('#btn-choose').disabled = !(S.sample && S.imagesOk);
+    $('#cost-hint').hidden = !(S.sample && S.imagesOk);
+  }
+
+  async function init() {
+    var c = window.claude;
+    var wait = function (p) { return Promise.race([Promise.resolve(p).catch(function () { return null; }), new Promise(function (r) { setTimeout(function () { r(null); }, 15000); })]); };
+    var got = c ? await Promise.all(['user', 'db', 'sample', 'downloads'].map(function (n) { return wait(c.use(n)); })) : [null, null, null, null];
+    S.db = got[1]; S.sample = got[2]; S.downloads = got[3];
+    try { S.uid = got[0] ? await got[0].id() : null; } catch (e) { S.uid = null; }
+    if (S.sample) {
+      try { var lim = await S.sample.limits(); S.imagesOk = !!lim.images; S.maxImages = lim.images ? lim.images.maxCount : 0; } catch (e) { S.imagesOk = false; }
+    }
+    S.connected = true;
+    updateNotice(); renderLogbook(); renderReview();
+    await startStore();
+    renderLogbook();
+  }
+
+  $('#btn-choose').addEventListener('click', function () { $('#file').click(); });
+  $('#file').addEventListener('change', function (e) { addFiles(e.target.files); e.target.value = ''; });
+  $('#btn-manual').addEventListener('click', addManual);
+  $('#btn-save').addEventListener('click', saveAll);
+  $('#btn-stop').addEventListener('click', function () {
+    S.pages.forEach(function (p) { if (p.status === 'queued') { p.status = 'stopped'; p.error = 'Reading was stopped.'; } });
+    if (S.ctl) S.ctl.abort(); renderReview();
+  });
+  $('#btn-export').addEventListener('click', doExport);
+  $('#sel-month').addEventListener('change', function (e) { S.filter = $('#sel-year').value + '-' + e.target.value; renderLogbook(); refreshReviewNotes(); });
+  $('#sel-year').addEventListener('change', function (e) { S.filter = e.target.value + '-' + $('#sel-month').value; renderLogbook(); refreshReviewNotes(); });
+  $('#in-holder').addEventListener('change', saveProfile);
+  $('#in-page').addEventListener('change', function () { saveProfile(); $('#in-page').value = S.profile.pageSize; renderLogbook(); });
+  $('#in-type').addEventListener('change', saveProfile);
+  var drop = $('#drop');
+  ['dragenter', 'dragover'].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add('over'); }); });
+  ['dragleave', 'drop'].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.remove('over'); }); });
+  drop.addEventListener('drop', function (e) { addFiles(e.dataTransfer.files); });
+
+  updateNotice(); renderLogbook(); renderReview();
+  init();
+})();
+</script>
+
+</body></html>
